@@ -1,0 +1,30 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        postgres: ["15", "17", "18"]
+    env:
+      PGDOCTOR_TEST_DSN: postgresql://postgres:dev@localhost:55433/postgres
+    steps:
+      - uses: actions/checkout@v4
+      # A service container cannot change the start command, and the extension needs that.
+      - run: >-
+          docker run -d --name pg -p 55433:5432 -e POSTGRES_PASSWORD=dev
+          postgres:${{ matrix.postgres }}-alpine -c shared_preload_libraries=pg_stat_statements
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - run: uv run ruff check src tests
+      - run: uv run ruff format --check src tests
+      - run: uv run mypy
+      - run: timeout 60 sh -c 'until docker exec pg pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+      - run: uv run pytest --cov=pgdoctor --cov-fail-under=90
